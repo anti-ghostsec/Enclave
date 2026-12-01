@@ -80,12 +80,15 @@ enum class BrowseMode { FILE, FILES, FOLDER }
  * "All files access", which is requested the first time.
  *
  * FILE picks one file, FILES picks several, FOLDER picks a destination ("Save here").
+ * With [fromApp], a button offers another app's files instead (Files, a gallery, Whisker…),
+ * which needs no access to the phone's storage.
  */
 @Composable
 fun StorageBrowser(
     mode: BrowseMode,
     onDismiss: () -> Unit,
     confirmLabel: String = "Save here",
+    fromApp: (() -> Unit)? = null,
     onPick: (List<File>) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -127,6 +130,7 @@ fun StorageBrowser(
                     if (granted && mode == BrowseMode.FOLDER) {
                         IconButton(onClick = { newFolder = true }) { Icon(Icons.Default.CreateNewFolder, "New folder") }
                     }
+                    if (fromApp != null) TextButton(onClick = fromApp) { Text("From an app…") }
                 }
                 if (!granted) {
                     Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

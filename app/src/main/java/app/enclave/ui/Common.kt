@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import android.view.View
 import android.view.Window
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +30,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -232,79 +236,88 @@ fun PasswordField(
     )
 }
 
+/**
+ * The keyfiles picked for one password box. Any number, in any order: all of them are needed
+ * (see [Kdf.keyfilesSecret]). Only each file's hash and name are kept, never where it is.
+ */
 class KeyfileState {
-    var secret by mutableStateOf<ByteArray?>(null)
-    var label by mutableStateOf<String?>(null)
+    /** Each keyfile's name and SHA-512. */
+    val files = mutableStateListOf<Pair<String, ByteArray>>()
 
+    /** What the keyfiles add to the password; null without any. */
+    var secret by mutableStateOf<ByteArray?>(null)
+        private set
+
+    private fun mix() {
+        secret?.fill(0)
+        secret = Kdf.keyfilesSecret(files.map { it.second })
+    }
+
+    /** Adds a keyfile; false if it couldn't be read. The same file twice counts once. */
     fun load(input: () -> java.io.InputStream, name: String): Boolean = runCatching {
         val s = Kdf.keyfileSecret(input())
-        clear()
-        secret = s; label = name
+        if (files.any { it.second.contentEquals(s) }) s.fill(0) else files += name to s
+        mix()
     }.isSuccess
 
     fun clear() {
-        secret?.fill(0); secret = null; label = null
+        files.forEach { it.second.fill(0) }
+        files.clear()
+        mix()
     }
 }
 
 /**
- * Pick an existing keyfile (any file works: a photo, a song...) or create a new random one.
- * Enclave never remembers where the keyfile is.
+ * The keyfiles for one password box, as Whisker shows them: what's picked, add more, forget
+ * them. Any file works (a photo, a song...), and several can be used together. Enclave never
+ * remembers where they are.
  */
 @Composable
 fun KeyfileRow(state: KeyfileState, allowCreate: Boolean) {
     val ctx = LocalContext.current
-    var menu by remember { mutableStateOf(false) }
     var browsing by remember { mutableStateOf(false) }
-
-    val onPicked: (Uri?) -> Unit = { uri ->
-        if (uri != null && !state.load({ ctx.contentResolver.openInputStream(uri)!! }, "Keyfile selected")) ctx.toast("Couldn't read that file")
+    val fromApps = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        browsing = false
+        var failed = 0
+        uris.forEach { uri ->
+            val name = runCatching { ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null } }.getOrNull() ?: "keyfile"
+            if (!state.load({ ctx.contentResolver.openInputStream(uri)!! }, name)) failed++
+        }
+        if (failed > 0) ctx.toast("Couldn't read ${if (failed == 1) "a file" else "$failed files"}")
     }
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia(), onPicked)
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) runCatching {
             val bytes = Aead.random(64)
             ctx.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
             bytes.fill(0)
-            if (!state.load({ ctx.contentResolver.openInputStream(uri)!! }, "New keyfile saved")) error("unreadable")
+            if (!state.load({ ctx.contentResolver.openInputStream(uri)!! }, "New keyfile")) error("unreadable")
         }.onFailure { ctx.toast("Couldn't save the keyfile") }
     }
 
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box {
-                AssistChip(
-                    onClick = { menu = true },
-                    label = { Text(state.label ?: "Keyfile (optional)") },
-                    leadingIcon = { Icon(Icons.Default.Key, null) },
-                )
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    ProtectThisWindow()
-                    DropdownMenuItem(
-                        text = { Text("Browse folders") },
-                        onClick = { menu = false; browsing = true },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Photos") },
-                        onClick = {
-                            menu = false; leavingOnPurpose()
-                            pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                    )
-                }
+            OutlinedButton(onClick = { browsing = true }) {
+                Text(if (state.files.isEmpty()) "Keyfiles…" else "Add keyfile…")
             }
-            if (state.secret != null) {
-                TextButton(onClick = { state.clear() }) { Text("Remove") }
+            if (state.files.isNotEmpty()) {
+                OutlinedButton(onClick = { state.clear() }) { Text("Clear") }
             } else if (allowCreate) {
                 // A name that says nothing about which app the file is for.
-                TextButton(onClick = { leavingOnPurpose(); create.launch("data.bin") }) { Text("Create new") }
+                OutlinedButton(onClick = { leavingOnPurpose(); create.launch("data.bin") }) { Text("Make a keyfile…") }
             }
+        }
+        state.files.forEach { (name, _) ->
+            Text("🔑 $name", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
     if (browsing) {
-        StorageBrowser(BrowseMode.FILE, onDismiss = { browsing = false }) { files ->
+        StorageBrowser(
+            BrowseMode.FILES, onDismiss = { browsing = false }, confirmLabel = "Add",
+            fromApp = { leavingOnPurpose(); fromApps.launch("*/*") },
+        ) { files ->
             browsing = false
-            if (!state.load({ files[0].inputStream() }, "Keyfile selected")) ctx.toast("Couldn't read that file")
+            val failed = files.count { f -> !state.load({ f.inputStream() }, f.name) }
+            if (failed > 0) ctx.toast("Couldn't read ${if (failed == 1) "a file" else "$failed files"}")
         }
     }
 }

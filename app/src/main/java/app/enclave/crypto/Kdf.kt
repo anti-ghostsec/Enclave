@@ -41,6 +41,21 @@ object Kdf {
         }
     }
 
+    /**
+     * The secret for any number of keyfiles, given each one's [keyfileSecret]: none, null; one,
+     * that file's own (as before there could be several, so vaults made with one keyfile open as
+     * they always did); more, the SHA-512 of all of them, sorted, so their order doesn't matter.
+     * Every one of them is needed.
+     */
+    fun keyfilesSecret(each: List<ByteArray>): ByteArray? {
+        if (each.isEmpty()) return null
+        if (each.size == 1) return each[0].copyOf()
+        val md = MessageDigest.getInstance("SHA-512")
+        md.update("enclave keyfiles v1\u0000".toByteArray())
+        each.sortedWith { a, b -> java.util.Arrays.compareUnsigned(a, b) }.forEach { md.update(it) }
+        return md.digest()
+    }
+
     /** SHA-512 of a keyfile's full contents. */
     fun keyfileSecret(input: InputStream): ByteArray {
         val md = MessageDigest.getInstance("SHA-512")

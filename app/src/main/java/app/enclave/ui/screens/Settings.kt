@@ -111,7 +111,7 @@ fun SettingsScreen(s: Session.Unlocked, disguiseLabel: String) {
                     Text(
                         "• Files: AES-256-GCM, a fresh key for every file\n" +
                             "• Password → key: Argon2id, 64 MiB memory, 3 passes" +
-                            (if (settings.usesKeyfile) " + your keyfile" else "") + "\n" +
+                            (if (settings.usesKeyfile) " + your keyfiles" else "") + "\n" +
                             "• Vault header sealed by a hardware key (" + (if (strongBox) "StrongBox chip" else "secure TEE") + ")\n" +
                             "• Quantum-resistant: only 256-bit symmetric crypto, no RSA/ECC anywhere\n" +
                             "• Nothing decrypted is ever written to storage",
@@ -245,7 +245,7 @@ private fun ChangePasswordDialog(onDone: () -> Unit) {
                 PasswordField(pw, { pw = it }, "New password")
                 PasswordField(confirm, { confirm = it }, "Confirm")
                 KeyfileRow(keyfile, allowCreate = true)
-                Text("Leave the keyfile empty to stop using one.", style = MaterialTheme.typography.bodySmall)
+                Text("Pick no keyfiles to stop using them. With several, every one of them is needed.", style = MaterialTheme.typography.bodySmall)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (busy) CircularProgressIndicator()
             }
@@ -417,6 +417,7 @@ private fun OpeningSettings(s: Session.Unlocked) {
     val settings by s.store.settings.collectAsStateWithLifecycle()
     var choosing by remember { mutableStateOf<Triple<String, String, String>?>(null) } // key, title, mime
     var pickOn by remember { mutableStateOf(PickActivity.isEnabled(ctx)) }
+    var receiveOn by remember { mutableStateOf(app.enclave.ui.ReceiveActivity.isEnabled(ctx)) }
 
     fun label(v: String) = when (v) {
         Opener.IN_ENCLAVE -> "Play in Enclave"
@@ -511,6 +512,18 @@ private fun OpeningSettings(s: Session.Unlocked) {
         },
         trailingContent = {
             Switch(checked = pickOn, onCheckedChange = { on -> PickActivity.setEnabled(ctx, on); pickOn = on })
+        },
+    )
+    ListItem(
+        headlineContent = { Text("Let apps share files to Enclave") },
+        supportingContent = {
+            Text(
+                "Enclave appears in other apps' Share lists (Whisker's included), so a file goes straight into the vault, " +
+                    "never through the phone's storage. You unlock first. It shows up under the disguise's name and icon too.",
+            )
+        },
+        trailingContent = {
+            Switch(checked = receiveOn, onCheckedChange = { on -> app.enclave.ui.ReceiveActivity.setEnabled(ctx, on); receiveOn = on })
         },
     )
 

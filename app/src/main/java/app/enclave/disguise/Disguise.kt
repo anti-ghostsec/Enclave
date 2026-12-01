@@ -20,6 +20,8 @@ object Disguise {
         val alias get() = "app.enclave.alias.$id"
         /** The entry other apps see when choosing a file, under this disguise's name and icon. */
         val pickAlias get() = "app.enclave.pick.$id"
+        /** The entry other apps share files to, likewise. */
+        val receiveAlias get() = "app.enclave.receive.$id"
     }
 
     val presets = listOf(
@@ -46,6 +48,7 @@ object Disguise {
         PlainPrefs.disguise = preset.id
         // The entry other apps pick files from wears the same disguise.
         if (pickerEnabled(c)) setPickerEnabled(c, true)
+        if (receiverEnabled(c)) setReceiverEnabled(c, true)
     }
 
     private fun enabled(c: Context, name: String) =
@@ -65,6 +68,16 @@ object Disguise {
         val now = current()
         if (on) setEnabled(c, now.pickAlias, true)
         presets.filter { !on || it != now }.forEach { if (enabled(c, it.pickAlias)) setEnabled(c, it.pickAlias, false) }
+    }
+
+    /** Whether other apps can share files into Enclave (Settings → Other apps). */
+    fun receiverEnabled(c: Context) = presets.any { enabled(c, it.receiveAlias) }
+
+    /** Turns receiving shares on under the current disguise's name and icon, or off altogether. */
+    fun setReceiverEnabled(c: Context, on: Boolean) {
+        val now = current()
+        if (on) setEnabled(c, now.receiveAlias, true)
+        presets.filter { !on || it != now }.forEach { if (enabled(c, it.receiveAlias)) setEnabled(c, it.receiveAlias, false) }
     }
 
     /**

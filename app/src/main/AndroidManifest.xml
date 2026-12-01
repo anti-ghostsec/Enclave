@@ -238,6 +238,114 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Takes files other apps share (Whisker, a gallery…) straight into the vault, with nothing
+             written to the phone's storage on the way. Reached only through the aliases below. -->
+        <activity
+            android:name=".ui.ReceiveActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- One per disguise, all off until enabled in Settings, like the picker's above. -->
+        <activity-alias
+            android:name="app.enclave.receive.Default"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_enclave"
+            android:label="Enclave"
+            android:targetActivity=".ui.ReceiveActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="app.enclave.receive.Calculator"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_calculator"
+            android:label="Calculator"
+            android:targetActivity=".ui.ReceiveActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="app.enclave.receive.Notes"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_notes"
+            android:label="Notes"
+            android:targetActivity=".ui.ReceiveActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="app.enclave.receive.Weather"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_weather"
+            android:label="Weather"
+            android:targetActivity=".ui.ReceiveActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="app.enclave.receive.Clock"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_clock"
+            android:label="Clock"
+            android:targetActivity=".ui.ReceiveActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="app.enclave.receive.Compass"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_compass"
+            android:label="Compass"
+            android:targetActivity=".ui.ReceiveActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="app.enclave.receive.Tools"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_tools"
+            android:label="System Tools"
+            android:targetActivity=".ui.ReceiveActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Compose brings in emoji2, whose start-up code asks Google Play services' font
              provider for an emoji font, telling it Enclave is running. Emoji then use the
              phone's own font. The other start-up code (lifecycle) stays. -->
