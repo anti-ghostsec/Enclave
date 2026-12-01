@@ -1,6 +1,14 @@
 package app.enclave.ui
 
 import android.app.Activity
+import java.io.File
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -276,22 +284,17 @@ class KeyfileState {
 fun KeyfileRow(state: KeyfileState, allowCreate: Boolean) {
     val ctx = LocalContext.current
     var browsing by remember { mutableStateOf(false) }
-    val fromApps = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        browsing = false
+    var sources by remember { mutableStateOf<List<AppSource>?>(null) }
+    var making by remember { mutableStateOf(false) }
+    val fromApps = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val uris = if (r.resultCode == Activity.RESULT_OK) pickedUris(r.data) else emptyList()
+        if (uris.isNotEmpty()) browsing = false
         var failed = 0
         uris.forEach { uri ->
             val name = runCatching { ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null } }.getOrNull() ?: "keyfile"
             if (!state.load({ ctx.contentResolver.openInputStream(uri)!! }, name)) failed++
         }
         if (failed > 0) ctx.toast("Couldn't read ${if (failed == 1) "a file" else "$failed files"}")
-    }
-    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) runCatching {
-            val bytes = Aead.random(64)
-            ctx.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
-            bytes.fill(0)
-            if (!state.load({ ctx.contentResolver.openInputStream(uri)!! }, "New keyfile")) error("unreadable")
-        }.onFailure { ctx.toast("Couldn't save the keyfile") }
     }
 
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -303,7 +306,7 @@ fun KeyfileRow(state: KeyfileState, allowCreate: Boolean) {
                 OutlinedButton(onClick = { state.clear() }) { Text("Clear") }
             } else if (allowCreate) {
                 // A name that says nothing about which app the file is for.
-                OutlinedButton(onClick = { leavingOnPurpose(); create.launch("data.bin") }) { Text("Make a keyfile…") }
+                OutlinedButton(onClick = { making = true }) { Text("Make a keyfile…") }
             }
         }
         state.files.forEach { (name, _) ->
@@ -313,13 +316,91 @@ fun KeyfileRow(state: KeyfileState, allowCreate: Boolean) {
     if (browsing) {
         StorageBrowser(
             BrowseMode.FILES, onDismiss = { browsing = false }, confirmLabel = "Add",
-            fromApp = { leavingOnPurpose(); fromApps.launch("*/*") },
+            fromApp = { sources = appSources(ctx) },
         ) { files ->
             browsing = false
             val failed = files.count { f -> !state.load({ f.inputStream() }, f.name) }
             if (failed > 0) ctx.toast("Couldn't read ${if (failed == 1) "a file" else "$failed files"}")
         }
     }
+    // Enclave's own list of apps, each opened directly: Android's chooser would open its Files
+    // app when that's the only one, and in a Secure Folder that shows only Recent.
+    sources?.let { list ->
+        AppSourceDialog(list, onDismiss = { sources = null }) { s ->
+            sources = null
+            leavingOnPurpose()
+            runCatching { fromApps.launch(s.intent()) }.onFailure { Session.cameBack(); ctx.toast("That app couldn't be opened") }
+        }
+    }
+    // Saved through Enclave's own folder browser, not Android's (only Recent in a Secure Folder).
+    if (making) {
+        StorageBrowser(BrowseMode.FOLDER, onDismiss = { making = false }, confirmLabel = "Save keyfile here") { dirs ->
+            making = false
+            val dir = dirs.firstOrNull() ?: return@StorageBrowser
+            runCatching {
+                // A name that says nothing about which app the file is for.
+                var f = File(dir, "data.bin")
+                var n = 1
+                while (f.exists()) f = File(dir, "data-${n++}.bin")
+                val bytes = Aead.random(64)
+                f.writeBytes(bytes)
+                bytes.fill(0)
+                if (!state.load({ f.inputStream() }, f.name)) error("unreadable")
+                ctx.toast("Keyfile saved as ${f.name}")
+            }.onFailure { ctx.toast("Couldn't save the keyfile") }
+        }
+    }
+}
+
+/** An app files can be picked from: Files, a gallery, Whisker... */
+class AppSource(val pkg: String, val cls: String, val name: String, val icon: android.graphics.drawable.Drawable?) {
+    fun intent(): Intent = Intent(Intent.ACTION_GET_CONTENT)
+        .setType("*/*")
+        .addCategory(Intent.CATEGORY_OPENABLE)
+        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        .setClassName(pkg, cls)
+}
+
+fun appSources(ctx: Context): List<AppSource> {
+    val pm = ctx.packageManager
+    val get = Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+    return pm.queryIntentActivities(get, 0)
+        .mapNotNull { r -> r.activityInfo?.takeIf { it.packageName != ctx.packageName }?.let { AppSource(it.packageName, it.name, r.loadLabel(pm).toString(), runCatching { r.loadIcon(pm) }.getOrNull()) } }
+        .sortedBy { it.name.lowercase() }
+}
+
+private fun pickedUris(data: Intent?): List<Uri> {
+    if (data == null) return emptyList()
+    val out = LinkedHashSet<Uri>()
+    data.clipData?.let { c -> for (i in 0 until c.itemCount) c.getItemAt(i).uri?.let(out::add) }
+    data.data?.let(out::add)
+    return out.toList()
+}
+
+@Composable
+fun AppSourceDialog(list: List<AppSource>, onDismiss: () -> Unit, onPick: (AppSource) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pick from") },
+        text = {
+            if (list.isEmpty()) Text("No app on this phone gives files to others.")
+            else LazyColumn {
+                items(list) { s ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPick(s) }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        val bmp = remember(s) { s.icon?.let { runCatching { it.toBitmap(96, 96).asImageBitmap() }.getOrNull() } }
+                        if (bmp != null) Image(bmp, null, Modifier.size(36.dp)) else Box(Modifier.size(36.dp))
+                        Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
